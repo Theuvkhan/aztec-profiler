@@ -1,0 +1,139 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Aztec Flush Profiler</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 18px; }
+    .row { display:flex; gap:14px; flex-wrap:wrap; }
+    .card { border:1px solid #ddd; border-radius:10px; padding:12px; min-width:280px; }
+    .big { font-size:22px; font-weight:700; }
+    .muted { color:#666; }
+    table { border-collapse:collapse; width:100%; }
+    td, th { border-bottom:1px solid #eee; padding:6px 8px; text-align:left; font-size:13px; }
+    code { font-size:12px; }
+  </style>
+</head>
+<body>
+  <div class="big">Aztec Flush Profiler — Live</div>
+  <div class="muted">Timezone shown: Asia/Kolkata (IST)</div>
+
+  <div class="row" style="margin-top:14px;">
+    <div class="card">
+      <div class="muted">Profiler health</div>
+      <div id="health" class="big">Loading…</div>
+      <div id="lastSeen" class="muted"></div>
+    </div>
+
+    <div class="card">
+      <div class="muted">Latest epoch start (IST)</div>
+      <div id="epochStart" class="big">—</div>
+      <div id="epochNum" class="muted"></div>
+    </div>
+
+    <div class="card">
+      <div class="muted">Countdown to next epoch (measured)</div>
+      <div id="countdown" class="big">—</div>
+      <div id="epochLen" class="muted"></div>
+    </div>
+
+    <div class="card">
+      <div class="muted">First flush seen (latest)</div>
+      <div id="firstFlushTime" class="big">—</div>
+      <div id="firstFlushMeta" class="muted"></div>
+    </div>
+  </div>
+
+  <h3 style="margin-top:18px;">Recent events</h3>
+  <table>
+    <thead>
+      <tr>
+        <th>Time (IST)</th>
+        <th>Epoch</th>
+        <th>Event</th>
+        <th>Block</th>
+        <th>Tx</th>
+      </tr>
+    </thead>
+    <tbody id="events"></tbody>
+  </table>
+
+<script>
+  const IST = "Asia/Kolkata";
+
+  const fmtIST = (ms) => new Intl.DateTimeFormat("en-IN", {
+    timeZone: IST,
+    year:"numeric", month:"2-digit", day:"2-digit",
+    hour:"2-digit", minute:"2-digit", second:"2-digit",
+    fractionalSecondDigits: 3
+  }).format(new Date(ms));
+
+  let lastEpochStartTsS = null;
+  let epochSeconds = null;
+
+  async function load() {
+    const r = await fetch("/api/status");
+    const j = await r.json();
+
+    const last = j.last_row;
+    if (!last) {
+      document.getElementById("health").textContent = "No data yet (start profiler)";
+      return;
+    }
+
+    const now = Date.now();
+    const lastBlockMs = last.block_timestamp_s * 1000;
+    const ageSec = Math.round((now - lastBlockMs) / 1000);
+
+    document.getElementById("health").textContent = (ageSec < 45) ? "✅ Live" : "⚠️ Delayed";
+    document.getElementById("lastSeen").textContent = `Last block time: ${fmtIST(lastBlockMs)} (age ${ageSec}s)`;
+
+    const es = j.last_epoch_start;
+    if (es) {
+      lastEpochStartTsS = es.block_timestamp_s;
+      document.getElementById("epochStart").textContent = fmtIST(es.block_timestamp_s * 1000);
+      document.getElementById("epochNum").textContent = `Epoch: ${es.epoch} | Block: ${es.block_number}`;
+    }
+
+    const ff = j.last_first_flush;
+    if (ff) {
+      document.getElementById("firstFlushTime").textContent = fmtIST(ff.block_timestamp_s * 1000);
+      const txShort = ff.tx_hash ? (ff.tx_hash.slice(0,10) + "…" + ff.tx_hash.slice(-6)) : "";
+      document.getElementById("firstFlushMeta").textContent = `Epoch: ${ff.epoch} | Block: ${ff.block_number} | Tx: ${txShort}`;
+    }
+
+    epochSeconds = j.measured_epoch_seconds || epochSeconds;
+    document.getElementById("epochLen").textContent =
+      epochSeconds ? `Measured epoch length: ${epochSeconds.toFixed(2)}s` : "Measuring epoch length…";
+
+    const rows = (j.recent || []).slice().reverse();
+    const tb = document.getElementById("events");
+    tb.innerHTML = "";
+    for (const row of rows) {
+      const t = fmtIST(row.block_timestamp_s * 1000);
+      const tx = row.tx_hash ? (row.tx_hash.slice(0,10) + "…" + row.tx_hash.slice(-6)) : "";
+      const tr = document.createElement("tr");
+      tr.innerHTML = `<td>${t}</td><td>${row.epoch}</td><td>${row.event}</td><td>${row.block_number}</td><td><code>${tx}</code></td>`;
+      tb.appendChild(tr);
+    }
+  }
+
+  function tick() {
+    if (!lastEpochStartTsS || !epochSeconds) return;
+    const nowS = Date.now()/1000;
+    const elapsed = nowS - lastEpochStartTsS;
+    const remain = Math.max(0, epochSeconds - (elapsed % epochSeconds));
+    const mm = Math.floor(remain / 60);
+    const ss = Math.floor(remain % 60);
+    const ms = Math.floor((remain - Math.floor(remain)) * 1000);
+    document.getElementById("countdown").textContent =
+      `${mm}:${String(ss).padStart(2,"0")}.${String(ms).padStart(3,"0")}`;
+  }
+
+  load();
+  setInterval(load, 2000);
+  setInterval(tick, 50);
+</script>
+</body>
+</html>

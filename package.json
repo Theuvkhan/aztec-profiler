@@ -1,0 +1,17 @@
+{
+  "name": "aztec-profiler",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Aztec epoch timing profiler + dashboard",
+  "main": "profiler.js",
+  "scripts": {
+    "profiler": "node profiler.js",
+    "server": "node server.js"
+  },
+  "license": "ISC",
+  "dependencies": {
+    "dotenv": "^16.4.5",
+    "ethers": "^6.16.0",
+    "express": "^4.19.2"
+  }
+}
